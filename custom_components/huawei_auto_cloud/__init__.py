@@ -8,22 +8,76 @@ import shutil
 from copy import deepcopy
 from typing import Any, TYPE_CHECKING
 
+import voluptuous as vol
+
 try:
     from homeassistant.exceptions import ConfigEntryAuthFailed
 except ModuleNotFoundError:
     class ConfigEntryAuthFailed(RuntimeError):
         """Fallback used only by standalone unit tests without Home Assistant."""
 
-from .const import CONF_ASSET_KEY, DOMAIN, PLATFORMS
+from .const import (
+    CONF_ASSET_KEY,
+    CONF_SCAN_INTERVAL,
+    DOMAIN,
+    MIN_SCAN_INTERVAL_SECONDS,
+    PLATFORMS,
+    scan_interval_seconds,
+)
 from .models import resource_manifests_from_profile_responses, vehicle_device_info
 from .resources import VehicleResourceError, cache_vehicle_resources, extract_car_image, remove_vehicle_resources, resource_cache_needs_recovery
 from .storage import IdentityStore, PhoneAssetStore
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
-    from homeassistant.core import HomeAssistant
+    from homeassistant.core import HomeAssistant, ServiceCall
 
 _LOGGER = logging.getLogger(__name__)
+
+SERVICE_SET_SCAN_INTERVAL = "set_scan_interval"
+SERVICE_SET_SCAN_INTERVAL_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_SCAN_INTERVAL): vol.All(
+            vol.Coerce(int), vol.Range(min=MIN_SCAN_INTERVAL_SECONDS)
+        ),
+        vol.Optional("entry_id"): str,
+    }
+)
+
+
+async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
+    """Register domain-level services."""
+
+    async def async_set_scan_interval(call: ServiceCall) -> None:
+        interval = scan_interval_seconds(call.data)
+        entry_id = call.data.get("entry_id")
+        entries = [
+            entry
+            for entry in hass.config_entries.async_entries(DOMAIN)
+            if entry.source != "ignore" and (entry_id is None or entry.entry_id == entry_id)
+        ]
+        if not entries:
+            _LOGGER.warning("huawei_auto_cloud.set_scan_interval: no matching config entry")
+            return
+        for entry in entries:
+            if scan_interval_seconds(entry.options) == interval:
+                continue
+            options = dict(entry.options)
+            options[CONF_SCAN_INTERVAL] = interval
+            hass.config_entries.async_update_entry(entry, options=options)
+            _LOGGER.info(
+                "Updated Huawei Auto Cloud polling interval for %s to %s seconds",
+                entry.title,
+                interval,
+            )
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SET_SCAN_INTERVAL,
+        async_set_scan_interval,
+        schema=SERVICE_SET_SCAN_INTERVAL_SCHEMA,
+    )
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
