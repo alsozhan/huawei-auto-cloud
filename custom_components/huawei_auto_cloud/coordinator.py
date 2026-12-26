@@ -98,7 +98,7 @@ class HuaweiAutoCloudCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]
     def registry(self) -> RouteRegistry:
         return RouteRegistry(self.account, self.routes, self.sessions)
 
-        def _apply_polling_jitter(self) -> None:
+    def _apply_polling_jitter(self) -> None:
         """Randomize the next poll interval around the configured base.
 
         DataUpdateCoordinator._schedule_refresh reads update_interval after each
@@ -112,9 +112,9 @@ class HuaweiAutoCloudCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]
         high = max(low, base * (1.0 + ratio))
         self.update_interval = timedelta(seconds=random.uniform(low, high))
 
-async def _async_update_data(self) -> dict[str, dict[str, Any]]:
-                self._apply_polling_jitter()
-result: dict[str, dict[str, Any]] = {}
+    async def _async_update_data(self) -> dict[str, dict[str, Any]]:
+        self._apply_polling_jitter()
+        result: dict[str, dict[str, Any]] = {}
         for route_id, route in self.routes.items():
             spec = self.vehicle_specs.get(route_id)
             if spec is None:
