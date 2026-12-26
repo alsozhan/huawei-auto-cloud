@@ -37,6 +37,22 @@
       }
     }
   },
+  "services": {
+    "set_scan_interval": {
+      "name": "设置轮询间隔",
+      "description": "动态调整 Huawei Auto Cloud 的轮询间隔（秒），最小 10 秒，立即生效，无需重启 Home Assistant。",
+      "fields": {
+        "scan_interval": {
+          "name": "轮询间隔（秒）",
+          "description": "新的轮询间隔，单位秒，最小 10 秒。"
+        },
+        "entry_id": {
+          "name": "配置条目 ID",
+          "description": "可选。仅作用于指定配置条目；留空则作用于全部账号。"
+        }
+      }
+    }
+  },
   "entity": {
     "sensor": {
       "model": {
