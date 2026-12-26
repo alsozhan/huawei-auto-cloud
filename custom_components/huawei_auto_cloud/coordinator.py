@@ -7,6 +7,7 @@ from dataclasses import asdict, replace
 from datetime import timedelta
 from functools import partial
 import logging
+import random
 import time
 from typing import Any, Mapping
 
@@ -15,7 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
-from .const import DISCOVERED_VEHICLE_SPEC_ID, FIRMWARE_REFRESH_SECONDS, FIRMWARE_RETRY_SECONDS, DOMAIN, UNROUTABLE_BINDING_ID, UNROUTABLE_SESSION_ID, scan_interval_seconds
+from .const import DISCOVERED_VEHICLE_SPEC_ID, FIRMWARE_REFRESH_SECONDS, FIRMWARE_RETRY_SECONDS, DOMAIN, UNROUTABLE_BINDING_ID, UNROUTABLE_SESSION_ID, scan_interval_seconds, MIN_SCAN_INTERVAL_SECONDS
 from .models import AccountSession, Vehicle, VehicleGatewaySession, VehicleRoute
 from .omp.auth import OmpAuthorizationError, create_vehicle_gateway_sessions, refresh_account_session, refresh_vehicle_gateway_session, refresh_vehicle_gateway_sessions, vehicle_authorization_bindings
 from .omp.client import OmpApiError, OmpClient
@@ -29,6 +30,12 @@ from .vehicle_gateway import VehicleCommandError, VehicleGatewayApiError, Vehicl
 
 _LOGGER = logging.getLogger(__name__)
 _ENERGY_REPORT_REFRESH_SECONDS = 60 * 60
+# Jitter bands around the configured scan_interval: long intervals (online /
+# charging) spread +/-30%; short intervals (parked / offline, waiting for the
+# vehicle to come online) stay at +/-20% so online detection remains timely.
+_JITTER_LONG_INTERVAL_SECONDS = 900
+_JITTER_LONG_RATIO = 0.30
+_JITTER_SHORT_RATIO = 0.20
 _UNCHANGED_COMMAND_CODES = frozenset({302, "302"})
 _SEAT_PAYLOAD_FIELDS = {
     SeatPosition.DRIVER: ("masterMode", "masterLevel"),
@@ -91,8 +98,23 @@ class HuaweiAutoCloudCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]
     def registry(self) -> RouteRegistry:
         return RouteRegistry(self.account, self.routes, self.sessions)
 
-    async def _async_update_data(self) -> dict[str, dict[str, Any]]:
-        result: dict[str, dict[str, Any]] = {}
+        def _apply_polling_jitter(self) -> None:
+        """Randomize the next poll interval around the configured base.
+
+        DataUpdateCoordinator._schedule_refresh reads update_interval after each
+        refresh, so reassigning it here takes effect on the next poll without
+        reloading the config entry or restarting Home Assistant. The base is
+        always re-read from entry.options so jitter never accumulates.
+        """
+        base = scan_interval_seconds(self.entry.options)
+        ratio = _JITTER_LONG_RATIO if base >= _JITTER_LONG_INTERVAL_SECONDS else _JITTER_SHORT_RATIO
+        low = max(MIN_SCAN_INTERVAL_SECONDS, base * (1.0 - ratio))
+        high = max(low, base * (1.0 + ratio))
+        self.update_interval = timedelta(seconds=random.uniform(low, high))
+
+async def _async_update_data(self) -> dict[str, dict[str, Any]]:
+                self._apply_polling_jitter()
+result: dict[str, dict[str, Any]] = {}
         for route_id, route in self.routes.items():
             spec = self.vehicle_specs.get(route_id)
             if spec is None:
