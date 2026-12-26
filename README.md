@@ -111,6 +111,39 @@
 
 车辆软件版本仅在车辆在线时检查，每辆车最多每天一次；检测到 OTA 更新后会更新设备信息。这不是 30 秒状态轮询的一部分。
 
+#### 通过服务动态调整轮询间隔
+
+可使用服务 `huawei_auto_cloud.set_scan_interval` 在自动化中动态修改轮询间隔，最小 `10` 秒。可选参数 `entry_id` 用于指定单个配置条目，省略时作用于全部 Huawei Auto Cloud 账号。修改后立即重载配置条目生效，无需重启 Home Assistant 或重新登录。
+
+```yaml
+service: huawei_auto_cloud.set_scan_interval
+data:
+  scan_interval: 60
+```
+
+例如按时间段自动变速（白天 30 秒、夜间 300 秒）：
+
+```yaml
+automation:
+  - alias: Huawei Auto Cloud 白天轮询
+    triggers:
+      - trigger: time
+        at: "07:00:00"
+    actions:
+      - action: huawei_auto_cloud.set_scan_interval
+        data:
+          scan_interval: 30
+
+  - alias: Huawei Auto Cloud 夜间轮询
+    triggers:
+      - trigger: time
+        at: "23:00:00"
+    actions:
+      - action: huawei_auto_cloud.set_scan_interval
+        data:
+          scan_interval: 300
+```
+
 ## 数据与隐私
 
 本集成运行在用户自己的 Home Assistant 环境中。维护者不会通过本项目主动收集、接收或上传用户的账号、车辆或位置数据。
